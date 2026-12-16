@@ -10,7 +10,7 @@ services:
       - "3000:3000"
     volumes:
       - type: bind
-        source: ${SCRIPTS_HOST_DIR:-/DATA/AppData/cron-dashboard/scripts}
+        source: ${SCRIPTS_HOST_DIR:-./scripts}
         target: ${SCRIPTS_DIR:-/scripts}
         read_only: true
         bind:
