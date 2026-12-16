@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 176 128" fill="none">
+  <defs>
+    <pattern id="grid" width="9" height="9" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1" fill="#dad6fb"/></pattern>
+    <linearGradient id="paper" x2="0.35" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#efedff"/></linearGradient>
+    <linearGradient id="terminal" x2="0.8" y2="1"><stop stop-color="#8f80ff"/><stop offset="1" stop-color="#5944d6"/></linearGradient>
+  </defs>
+  <ellipse cx="88" cy="66" rx="83" ry="48" fill="url(#grid)"/>
+  <ellipse cx="91" cy="113" rx="54" ry="4" fill="#eeeefe"/>
+  <g stroke-linejoin="round" stroke-width="1.6">
+    <rect x="47" y="24" width="62" height="81" rx="9" transform="rotate(-13 78 64)" fill="#e1dcff" stroke="#b3a8ff"/>
+    <path d="M67 12h38l22 22v58q0 10-10 10H67q-10 0-10-10V22q0-10 10-10Z" fill="url(#paper)" stroke="#9e90f9"/>
+    <path d="M105 12v15q0 7 7 7h15" stroke="#9e90f9" fill="#dfdaff"/>
+    <path d="M70 36h18m-18 10h43M70 56h30M70 66h13" stroke="#c6befa" stroke-linecap="round" stroke-width="3.6"/>
+    <rect x="89" y="66" width="52" height="43" rx="9" fill="url(#terminal)" stroke="#614dda"/>
+    <path d="m101 80 7.5 7.5L101 95m14 0h12" stroke="white" stroke-width="3.4" stroke-linecap="round"/>
+    <path d="M31 24v10m-5-5h10m112 15v8m-4-4h8M23 85v6m-3-3h6" stroke="#998cf8" stroke-linecap="round"/>
+  </g>
+</svg>

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Скрипты · Cron</title>
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/dashboard.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <div class="brand"><img src="/mark.svg" alt="" width="34" height="34">Cron</div>
+      <span id="connection" role="status">Подключение…</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <h1>Скрипты <span id="count" hidden></span></h1>
+    <p id="error" role="alert" hidden></p>
+    <section aria-label="Управление скриптами">
+      <table>
+        <thead><tr>
+          <th scope="col">Index</th>
+          <th scope="col">Name</th>
+          <th scope="col">Status</th>
+          <th scope="col">Actions</th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+      <div id="empty" hidden>
+        <img src="/empty.svg" alt="" width="176" height="128">
+        <h2>Добавьте ваш первый скрипт в папку scripts.</h2>
+        <p>В каждой подпапке нужен файл <code>&lt;name&gt;/index.js</code>.</p>
+      </div>
+    </section>
+  </main>
+
+  <template id="row">
+    <tr>
+      <td></td>
+      <th scope="row"><div class="name">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 12l2.5 2.5L8 17m5 0h3"/></svg>
+        <span></span>
+      </div></th>
+      <td><span class="status"></span></td>
+      <td><div class="actions">
+        <button value="start"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.8q0-1.6 1.4-.8l10 6q1.5 1 0 2l-10 6q-1.4.8-1.4-.8z"/></svg><span>Start</span></button>
+        <button value="stop"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="4" width="12" height="12" rx="2"/></svg><span>Stop</span></button>
+        <button value="restart"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8a7 7 0 1 1 .8 5.5M3 3v5h5"/></svg><span>Restart</span></button>
+      </div></td>
+    </tr>
+  </template>
+</body>
+</html>
