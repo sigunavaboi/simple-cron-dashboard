@@ -1,0 +1,67 @@
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { join } from 'node:path'
+
+export class Manager {
+  #running = new Map()
+  #failed = new Set()
+  #busy = new Set()
+
+  status(name) {
+    if (this.#running.has(name)) return 'started'
+    return this.#failed.has(name) ? 'failed' : 'stopped'
+  }
+
+  async run(name, directory, action) {
+    if (this.#busy.has(name)) return false
+    this.#busy.add(name)
+    try {
+      if (action === 'stop' || action === 'restart') await this.#stop(name)
+      if (action === 'start' || action === 'restart') await this.#start(name, directory)
+      return true
+    } finally {
+      this.#busy.delete(name)
+    }
+  }
+
+  async #start(name, directory) {
+    if (this.#running.has(name)) return
+    this.#failed.delete(name)
+    try {
+      const child = spawn(process.execPath, [join(directory, 'index.js')], {
+        cwd: directory,
+        stdio: ['ignore', 'inherit', 'inherit']
+      })
+      const job = { child, stopping: false }
+      child.once('exit', (code, signal) => {
+        this.#running.delete(name)
+        if (!job.stopping && (signal || code !== 0)) this.#failed.add(name)
+      })
+      await once(child, 'spawn')
+      this.#running.set(name, job)
+    } catch (error) {
+      this.#failed.add(name)
+      throw error
+    }
+  }
+
+  async #stop(name) {
+    const job = this.#running.get(name)
+    if (!job) return
+
+    const { child } = job
+    const exited = once(child, 'exit')
+    // Keep the process visible as started until the OS confirms its exit.
+    job.stopping = child.kill('SIGTERM')
+    const timer = setTimeout(() => child.kill('SIGKILL'), 3000)
+    try {
+      await exited
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  async stopAll() {
+    await Promise.all([...this.#running.keys()].map(name => this.#stop(name)))
+  }
+}
