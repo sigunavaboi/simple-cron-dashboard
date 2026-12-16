@@ -1,0 +1,33 @@
+name: cron-dashboard
+
+services:
+  app:
+    image: node:22-bookworm
+    container_name: cron-dashboard
+    restart: unless-stopped
+    working_dir: /app
+    ports:
+      - "3000:3000"
+    volumes:
+      - type: bind
+        source: ${SCRIPTS_HOST_DIR:-/DATA/AppData/cron-dashboard/scripts}
+        target: ${SCRIPTS_DIR:-/scripts}
+        read_only: true
+        bind:
+          create_host_path: false
+    environment:
+      HOST: 0.0.0.0
+      PORT: "3000"
+      SCRIPTS_DIR: ${SCRIPTS_DIR:-/scripts}
+      REPO_URL: ${REPO_URL:?Укажите URL Git-репозитория cron-dashboard в REPO_URL}
+    command:
+      - /bin/bash
+      - -ec
+      - |
+        if [ ! -d .git ]; then
+          git clone -- "$$REPO_URL" .
+        else
+          git pull --ff-only
+        fi
+        npm ci
+        exec npm start
