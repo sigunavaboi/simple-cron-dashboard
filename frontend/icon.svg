@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 256 256" role="img" aria-label="Cron Dashboard">
+  <rect x="4" y="4" width="248" height="248" rx="56" fill="#efecff"/>
+  <g fill="#694df6">
+    <path d="M157 206.84 A84 84 0 1 1 190.42 71.8" fill="none" stroke="#694df6" stroke-width="22" stroke-linecap="round"/>
+    <path d="M193.2 49.3 Q201 43 202.6 52.8 L211 99 Q212.6 108 203.8 104.9 L159 89 Q150.4 85.8 157.4 79.9 Z"/>
+    <circle cx="177.4" cy="196" r="6"/>
+    <circle cx="195.1" cy="178.5" r="9"/>
+    <circle cx="208.3" cy="152.6" r="12"/>
+  </g>
+  <path fill="#30206e" d="M98 97 Q98 81 112 89 L167 120 Q181 128 167 136 L112 167 Q98 175 98 159 Z"/>
+</svg>
