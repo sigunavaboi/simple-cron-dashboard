@@ -4,14 +4,17 @@ import { chmod, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 
 import { once } from 'node:events'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { WebSocket } from 'ws'
 import { createApp } from './app.mjs'
 
 async function fixture(t, build = createApp) {
   const root = await mkdtemp(join(process.cwd(), '.test-scripts-'))
-  const { app, manager } = build(root)
+  const { app, manager, startUpdates } = build(root)
+  let stopUpdates
   const server = app.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(async () => {
+    stopUpdates?.()
     await new Promise(resolve => server.close(resolve))
     await manager.stopAll()
     await rm(root, { recursive: true, force: true })
@@ -29,7 +32,11 @@ async function fixture(t, build = createApp) {
     assert.equal(response.status, expected)
     if (response.ok) return response.json()
   }
-  return { root, manager, api, list, add, command }
+  async function live(options) {
+    stopUpdates = await startUpdates(server, options)
+    return 'ws://127.0.0.1:' + server.address().port + '/ws'
+  }
+  return { root, manager, api, list, add, command, live }
 }
 
 async function until(check) {
@@ -179,4 +186,94 @@ test('spawn error records failed and releases the command lock', async t => {
   await add('missing', 'process.exit(0)')
   await command('missing', 'start')
   await until(() => manager.status('missing') === 'stopped')
+})
+
+async function subscribe(url) {
+  const socket = new WebSocket(url)
+  const messages = []
+  socket.on('message', data => messages.push(JSON.parse(data)))
+  await once(socket, 'open')
+  await until(() => messages.length)
+  return { socket, messages }
+}
+
+test('two subscribers share discovery, including index.js added to an empty folder', async t => {
+  const { root, live } = await fixture(t)
+  const dir = join(root, 'demo')
+  await mkdir(dir)
+  await symlink(dir, join(root, 'linked'), 'dir')
+  const url = await live()
+  const a = await subscribe(url)
+  const b = await subscribe(url)
+  assert.deepEqual(a.messages, [{ scripts: [] }])
+  await writeFile(join(dir, 'index.js'), '')
+  const ready = { scripts: [{ name: 'demo', status: 'stopped' }] }
+  await until(() => b.messages.length === 2)
+  assert.deepEqual(b.messages[1], ready)
+  await rename(dir, join(root, 'renamed'))
+  await until(() => a.messages[2]?.scripts[0]?.name === 'renamed')
+  await rm(join(root, 'renamed/index.js'))
+  await until(() => a.messages.length === 4 && b.messages.length === 4)
+  assert.deepEqual(a.messages, b.messages)
+  assert.deepEqual(b.messages[3], { scripts: [] })
+})
+
+test('WebSocket broadcasts real process transitions and sends current state on reconnect', async t => {
+  const { live, add, command } = await fixture(t)
+  await add('job', 'setInterval(() => {}, 500)')
+  const url = await live()
+  const a = await subscribe(url)
+  const b = await subscribe(url)
+  await command('job', 'start')
+  await until(() => a.messages.length === 2 && b.messages.length === 2)
+  b.socket.close()
+  await once(b.socket, 'close')
+  await command('job', 'restart')
+  await command('job', 'stop')
+  await add('job', 'process.exit(3)')
+  await command('job', 'start')
+  await until(() => a.messages.at(-1).scripts[0].status === 'failed')
+  const c = await subscribe(url)
+  assert.deepEqual(c.messages, [a.messages.at(-1)])
+  await add('job', 'process.exit(0)')
+  await command('job', 'start')
+  await until(() => a.messages.at(-1).scripts[0].status === 'stopped')
+  assert.deepEqual(a.messages.map(event => event.scripts[0].status), [
+    'stopped', 'started', 'stopped', 'started', 'stopped', 'started', 'failed', 'started', 'stopped'
+  ])
+})
+
+test('connections use cached data but commands still check files', async t => {
+  t.mock.method(console, 'warn', () => {})
+  const { root, live, add, command } = await fixture(t)
+  const watchDir = () => { throw Object.assign(new Error(), { code: 'ENOSPC' }) }
+  await add('old', '')
+  const url = await live({ watchDir })
+  await rm(join(root, 'old/index.js'))
+  const a = await subscribe(url)
+  const b = await subscribe(url)
+  assert.equal(a.messages[0].scripts[0].name, 'old')
+  assert.deepEqual(b.messages, a.messages)
+  await command('old', 'start', 404)
+  await until(() => b.messages.length === 2)
+  assert.deepEqual(b.messages[1], { scripts: [] })
+})
+
+test('fallback recovers after watch failure and does not repeat unchanged snapshots', async t => {
+  t.mock.method(console, 'warn', () => {})
+  const watchDir = () => { throw Object.assign(new Error(), { code: 'ENOSPC' }) }
+  const { live, add } = await fixture(t, dir => createApp(join(dir, 'scripts')))
+  const client = await subscribe(await live({ watchDir, interval: 50 }))
+  assert.match(client.messages[0].message, /не подключена/)
+  await add('scripts/recovered', '')
+  await until(() => client.messages.at(-1).scripts?.[0]?.name === 'recovered')
+  await sleep(130)
+  assert.equal(client.messages.filter(event => event.scripts?.length).length, 1)
+})
+
+test('WebSocket rejects cross-origin browser connections', async t => {
+  const { live } = await fixture(t)
+  const socket = new WebSocket(await live(), { origin: 'https://other.invalid' })
+  const [error] = await once(socket, 'error')
+  assert.match(error.message, /403/)
 })
