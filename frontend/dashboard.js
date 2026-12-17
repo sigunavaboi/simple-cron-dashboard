@@ -9,7 +9,8 @@ const error = document.querySelector('#error')
 const template = document.querySelector('#row')
 const rows = new Map()
 const pending = new Set()
-let revision = 0
+let snapshot
+let retryDelay = 1000
 
 function render(scripts) {
   count.hidden = false
@@ -48,31 +49,29 @@ function render(scripts) {
   })
 }
 
-async function refresh() {
-  const request = ++revision
-  try {
-    const response = await fetch('/api/scripts', { signal: AbortSignal.timeout(6000) })
-    if (!response.ok && response.status !== 503) throw new Error()
-    const result = await response.json()
-    if (request !== revision) return
-    const message = response.status === 503 ? result.message : null
-    render(message ? [] : result)
+function connect() {
+  const url = new URL('/ws', location.href)
+  url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+  const socket = new WebSocket(url)
+  socket.onmessage = event => {
+    const { scripts, message } = JSON.parse(event.data)
+    retryDelay = 1000
+    snapshot = scripts
+    render(scripts || [])
     emptyTitle.textContent = message || defaultTitle
     emptyHint.hidden = Boolean(message)
     count.hidden = Boolean(message)
-    if (message) {
-      connection.dataset.state = 'offline'
-      connection.textContent = 'Скрипты недоступны'
-      return
-    }
-    connection.dataset.state = 'ok'
-    connection.textContent = 'Сервис доступен'
-  } catch {
-    if (request !== revision) return
+    connection.dataset.state = message ? 'offline' : 'ok'
+    connection.textContent = message ? 'Скрипты недоступны' : 'Сервис доступен'
+  }
+  socket.onclose = () => {
+    snapshot = undefined
     connection.dataset.state = 'offline'
     connection.textContent = 'Нет связи с сервером'
     empty.hidden = true
     for (const button of body.querySelectorAll('button')) button.disabled = true
+    setTimeout(connect, retryDelay)
+    retryDelay = Math.min(retryDelay * 2, 10000)
   }
 }
 
@@ -92,12 +91,8 @@ async function send(name, action) {
     error.hidden = false
   } finally {
     pending.delete(name)
-    await refresh()
+    if (snapshot) render(snapshot)
   }
 }
 
-async function poll() {
-  await refresh()
-  setTimeout(poll, 2000)
-}
-poll()
+connect()

@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process'
-import { once } from 'node:events'
+import { EventEmitter, once } from 'node:events'
 import { join } from 'node:path'
 
-export class Manager {
+export class Manager extends EventEmitter {
   #running = new Map()
   #failed = new Set()
   #busy = new Set()
@@ -36,11 +36,14 @@ export class Manager {
       child.once('exit', (code, signal) => {
         this.#running.delete(name)
         if (!job.stopping && (signal || code !== 0)) this.#failed.add(name)
+        this.emit('change')
       })
       await once(child, 'spawn')
       this.#running.set(name, job)
+      this.emit('change')
     } catch (error) {
       this.#failed.add(name)
+      this.emit('change')
       throw error
     }
   }
