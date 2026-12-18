@@ -316,10 +316,11 @@ test('HTTP validates before stopping or replacing a schedule and publishes chang
 test('cron waits for the original deadline after downtime, skips missed runs and persists Stop', { timeout: 5000 }, async t => {
   const clock = t.mock.timers
   clock.enable({ apis: ['Date', 'setTimeout'], now: Date.parse('2026-03-02T05:30:00Z') })
-  const root = await mkdtemp(join(process.cwd(), '.test-scripts-'))
-  const options = { dataDir: join(root, 'state'), timezone: 'Europe/Moscow' }
+  const appData = await mkdtemp(join(process.cwd(), '.test-app-data-'))
+  const root = join(appData, 'scripts')
+  const options = { dataDir: join(appData, 'cron'), timezone: 'Europe/Moscow' }
   const dir = join(root, 'backup')
-  await mkdir(dir)
+  await mkdir(dir, { recursive: true })
   await writeFile(join(dir, 'index.js'), "require('node:fs').appendFileSync('runs', 'x')")
   const runs = () => readFile(join(dir, 'runs'), 'utf8').catch(() => '')
   let instance = createApp(root, options)
@@ -330,10 +331,12 @@ test('cron waits for the original deadline after downtime, skips missed runs and
   t.after(async () => {
     clock.reset()
     await shutdown()
-    await rm(root, { recursive: true, force: true })
+    await rm(appData, { recursive: true, force: true })
   })
   // Local time is 08:30. Stop the service and resume 17 minutes later.
   await instance.scheduler.run('backup', 'start', '0 9 * * *')
+  const saved = JSON.parse(await readFile(join(appData, 'cron/schedules.json'), 'utf8'))
+  assert.deepEqual(saved, [{ name: 'backup', cron: '0 9 * * *', scheduled: true }])
   await shutdown()
   clock.tick(17 * 60_000)
   instance = createApp(root, options)

@@ -9,19 +9,17 @@ services:
     ports:
       - "3000:3000"
     volumes:
-      - cron-data:/data
       - type: bind
-        source: ${SCRIPTS_HOST_DIR:-./scripts}
-        target: ${SCRIPTS_DIR:-/scripts}
-        read_only: true
+        source: ${APP_DATA_HOST_DIR:-./app-data}
+        target: /app-data
         bind:
           create_host_path: false
     environment:
-      CRON_DATA_DIR: /data
+      CRON_DATA_DIR: /app-data/cron
       TZ: ${TZ:-UTC}
       HOST: 0.0.0.0
       PORT: "3000"
-      SCRIPTS_DIR: ${SCRIPTS_DIR:-/scripts}
+      SCRIPTS_DIR: ${SCRIPTS_DIR:-/app-data/scripts}
       REPO_URL: ${REPO_URL:?Укажите URL Git-репозитория cron-dashboard в REPO_URL}
     command:
       - /bin/bash
@@ -34,6 +32,3 @@ services:
         fi
         npm ci
         exec npm start
-
-volumes:
-  cron-data:

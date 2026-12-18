@@ -30,7 +30,7 @@ async function discover(root, onDirectories) {
 }
 
 export function createApp(root = process.env.SCRIPTS_DIR || '/scripts', {
-  dataDir = process.env.CRON_DATA_DIR || '/data',
+  dataDir = process.env.CRON_DATA_DIR || '/app-data/cron',
   timezone = process.env.TZ || 'UTC'
 } = {}) {
   // Reject a misconfigured timezone before loading schedules.
