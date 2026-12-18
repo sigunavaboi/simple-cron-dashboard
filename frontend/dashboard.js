@@ -12,7 +12,7 @@ const template = document.querySelector('#row')
 const statusLabels = {
   not_running: 'Not running',
   executing: 'Executing',
-  waiting: 'Waiting',
+  running: 'Running',
   stopped: 'Stopped',
   failed: 'Failed'
 }
@@ -37,15 +37,15 @@ function controls(row, name) {
   const input = row.querySelector('input')
   const cron = input.value.trim()
   const invalid = cron !== input.dataset.saved && !isValid(cron)
-  const running = row.querySelector('.status').dataset.status === 'executing'
+  const executing = row.querySelector('.status').dataset.status === 'executing'
   const scheduled = input.dataset.scheduled === 'true'
   input.setAttribute('aria-invalid', String(invalid))
   const locked = !snapshot || pending.has(name)
   input.disabled = locked
   for (const button of row.querySelectorAll('button')) {
     button.disabled = locked || (invalid && button.value !== 'stop') ||
-      (button.value === 'start' && (running || scheduled)) ||
-      (button.value === 'stop' && !running && !scheduled)
+      (button.value === 'start' && (executing || scheduled)) ||
+      (button.value === 'stop' && !executing && !scheduled)
   }
 }
 

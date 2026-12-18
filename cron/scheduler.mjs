@@ -25,7 +25,7 @@ export function createScheduler({ dataDir, timezone, root, manager, checkScripts
     if (processStatus === 'executing' || processStatus === 'failed') return processStatus
     const schedule = schedules.get(name)
     if (!schedule) return processStatus
-    return schedule.scheduled ? 'waiting' : 'stopped'
+    return schedule.scheduled ? 'running' : 'stopped'
   }
 
   function activate(name, job) {

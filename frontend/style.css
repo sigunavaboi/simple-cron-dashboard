@@ -53,8 +53,8 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
 }
 [data-status=executing] { color: #087751; background: #e4f8ef }
 [data-status=executing]::before { background: #14a572 }
-[data-status=waiting] { color: #3357ab; background: #eaf1ff }
-[data-status=waiting]::before { background: #507ae1 }
+[data-status=running] { color: #3357ab; background: #eaf1ff }
+[data-status=running]::before { background: #507ae1 }
 [data-status=stopped] { color: #8c4c0a; background: #fff3df }
 [data-status=stopped]::before { background: #d88723 }
 [data-status=failed] { color: #b5304c; background: #ffebef }
