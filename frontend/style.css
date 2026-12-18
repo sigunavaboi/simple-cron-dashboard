@@ -81,7 +81,8 @@ button[value=start] { background: var(--violet); border-color: var(--violet); co
 button:disabled { background: #fafbfc; color: #a4a9bb; border-color: #edeef4; cursor: default }
 button:enabled:hover { background: #f3f1ff; color: #5744d4; border-color: #c7bfff }
 button[value=start]:enabled:hover { background: #503bd2; border-color: #503bd2; color: white }
-button[value=stop]:enabled:hover { background: #fff4f6; color: #bd334c; border-color: #f6c3cc }
+button[value=stop]:enabled { background: #c5304e; border-color: #c5304e; color: white }
+button[value=stop]:enabled:hover { background: #aa2340; border-color: #aa2340; color: white }
 button:focus-visible { outline: 3px solid #b5acff; outline-offset: 2px }
 #empty { padding: 78px 12px 100px; text-align: center }
 h2 { font-size: 21px; margin: 18px 0 10px; letter-spacing: -.4px }
