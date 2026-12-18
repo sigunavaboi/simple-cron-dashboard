@@ -32,6 +32,12 @@ export class Manager extends EventEmitter {
     }
   }
 
+  #fail(name) {
+    this.#outcomes.set(name, 'failed')
+    // Отключаем расписание до рассылки нового статуса во вкладки.
+    this.emit('failed', name)
+  }
+
   async #start(name, directory) {
     if (this.isRunning(name)) return
     this.clearOutcome(name)
@@ -44,7 +50,7 @@ export class Manager extends EventEmitter {
       child.once('exit', (code, signal) => {
         this.#running.delete(name)
         const requestedSignal = job.stopping && (signal === 'SIGTERM' || signal === 'SIGKILL')
-        if (code !== 0 && !requestedSignal) this.#outcomes.set(name, 'failed')
+        if (code !== 0 && !requestedSignal) this.#fail(name)
         else if (job.stopping) this.#outcomes.set(name, 'stopped')
         this.emit('change')
       })
@@ -52,7 +58,7 @@ export class Manager extends EventEmitter {
       this.#running.set(name, job)
       this.emit('change')
     } catch (error) {
-      this.#outcomes.set(name, 'failed')
+      this.#fail(name)
       this.emit('change')
       throw error
     }

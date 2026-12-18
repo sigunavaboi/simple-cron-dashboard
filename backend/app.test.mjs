@@ -416,12 +416,15 @@ test('cron skips overlapping runs, stops active children and rechecks the script
   assert.equal(run.mock.callCount(), 2)
 })
 
-test('failed cron run stays visible until the next run, then returns to waiting', { timeout: 5000 }, async t => {
-  const { add, manager, scheduler } = await fixture(t)
+test('failed cron run disables the schedule until explicitly enabled again', { timeout: 5000 }, async t => {
+  const { root, add, manager, scheduler, live } = await fixture(t)
+  await add('task', 'process.exit(1)')
+  const { messages } = await subscribe(await live())
   const clock = t.mock.timers
   clock.enable({ apis: ['Date', 'setTimeout'], now: Date.parse('2026-03-02T05:30:00Z') })
-  await add('task', 'process.exit(1)')
-  await scheduler.run('task', 'start', '* * * * *')
+  const cron = '* * * * *'
+  const run = t.mock.method(manager, 'run')
+  await scheduler.run('task', 'start', cron)
   async function runMinute(expected) {
     const started = once(manager, 'change')
     clock.tick(60_000)
@@ -429,11 +432,46 @@ test('failed cron run stays visible until the next run, then returns to waiting'
     assert.equal(scheduler.status('task'), 'executing')
     await once(manager, 'change')
     assert.equal(scheduler.status('task'), expected)
-    assert.equal(scheduler.get('task').scheduled, true)
   }
   await runMinute('failed')
+  await until(() => messages.at(-1).scripts[0].status === 'failed')
+  assert.deepEqual(messages.at(-1).scripts[0], { name: 'task', status: 'failed', cron, scheduled: false })
+  assert.equal(messages.some(({ scripts }) => scripts[0].status === 'failed' && scripts[0].scheduled), false)
+
+  const restored = createApp(root, { dataDir: join(root, '.data'), timezone: 'UTC' })
+  t.after(() => restored.scheduler.close())
+  assert.deepEqual(restored.scheduler.get('task'), { cron, scheduled: false })
+  assert.equal(restored.scheduler.status('task'), 'stopped')
   await add('task', 'process.exit(0)')
+  clock.tick(60_000)
+  await restored.checkScripts()
+  assert.equal(run.mock.callCount(), 1)
+  assert.equal(scheduler.status('task'), 'failed')
+
+  await scheduler.run('task', 'start', cron)
+  assert.equal(scheduler.status('task'), 'waiting')
   await runMinute('waiting')
+  assert.equal(scheduler.get('task').scheduled, true)
+})
+
+test('unexpected signal disables only the failed job even if saving fails', { timeout: 5000 }, async t => {
+  const errors = t.mock.method(console, 'error', () => {})
+  const { root, add, manager, scheduler } = await fixture(t)
+  const clock = t.mock.timers
+  clock.enable({ apis: ['Date', 'setTimeout'], now: Date.parse('2026-03-02T05:30:00Z') })
+  await add('task', "process.kill(process.pid, 'SIGTERM')")
+  await add('other', '')
+  await scheduler.run('task', 'start', '* * * * *')
+  await scheduler.run('other', 'start', '0 12 * * *')
+  await mkdir(join(root, '.data/schedules.json.tmp'))
+  const failed = once(manager, 'failed')
+  clock.tick(60_000)
+  await failed
+  assert.equal(scheduler.status('task'), 'failed')
+  assert.equal(scheduler.get('task').scheduled, false)
+  assert.equal(scheduler.status('other'), 'waiting')
+  assert.equal(errors.mock.callCount(), 1)
+  assert.equal(errors.mock.calls[0].arguments[1], 'task')
 })
 
 test('Stop preserves a failed result and enabling a new schedule clears it', async t => {
