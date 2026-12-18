@@ -61,9 +61,9 @@ test('SCRIPTS_DIR controls discovery, working directory and execution', async t 
     return createApp(undefined, options)
   })
   await add('example', "require('node:fs').writeFileSync('cwd', process.cwd())")
-  assert.deepEqual(await list(), [{ name: 'example', status: 'stopped' }])
+  assert.deepEqual(await list(), [{ name: 'example', status: 'not_running' }])
   await command('example', 'start')
-  await until(async () => (await list())[0].status === 'stopped')
+  await until(async () => (await list())[0].status === 'not_running')
   assert.equal(await readFile(join(root, 'example/cwd'), 'utf8'), join(root, 'example'))
   await rename(join(root, 'example/index.js'), join(root, 'example/other.js'))
   assert.deepEqual(await list(), [])
@@ -88,7 +88,7 @@ test('missing directory returns 503, stays absent and recovers without restart',
   assert.equal(info.mock.calls[0].arguments[0], 'Добавьте ваш первый скрипт в папку scripts.')
   await mkdir(join(dir, 'demo'))
   await writeFile(join(dir, 'demo/index.js'), '')
-  assert.deepEqual(await list(), [{ name: 'demo', status: 'stopped' }])
+  assert.deepEqual(await list(), [{ name: 'demo', status: 'not_running' }])
 })
 
 test('empty directory without search permission reports an access error', { skip: process.getuid?.() === 0 }, async t => {
@@ -126,7 +126,7 @@ test('discovery only accepts direct directories with a regular index.js', async 
   await writeFile(join(root, 'group/main.js'), '')
   await symlink(join(root, 'отчёт 1'), join(root, 'linked'), 'dir')
   await symlink(join(root, 'отчёт 1/index.js'), join(root, 'group/index.js'))
-  assert.deepEqual(await list(), [{ name: 'отчёт 1', status: 'stopped' }])
+  assert.deepEqual(await list(), [{ name: 'отчёт 1', status: 'not_running' }])
   await command('отчёт 1', 'start')
   await command('group/nested', 'start', 404)
   await command('../backend', 'start', 404)
@@ -147,7 +147,7 @@ test('start is idempotent, restart replaces the process, stop waits for exit', a
     setInterval(() => {}, 500)
   `)
   const events = () => readFile(join(root, 'task/events'), 'utf8').catch(() => '')
-  assert.equal((await command('task', 'start')).status, 'started')
+  assert.equal((await command('task', 'start')).status, 'executing')
   await until(async () => await events() === 'start ')
   await command('task', 'start')
   await command('task', 'restart')
@@ -160,10 +160,10 @@ test('start is idempotent, restart replaces the process, stop waits for exit', a
 test('success, failure, unexpected signal and manual retry without automatic restarts', async t => {
   const { root, list, add, command } = await fixture(t)
   for (const [source, expected] of [
-    ['process.exit(0)', 'stopped'],
+    ['process.exit(0)', 'not_running'],
     ['process.exit(3)', 'failed'],
     ["process.kill(process.pid, 'SIGTERM')", 'failed'],
-    ['process.exit(0)', 'stopped']
+    ['process.exit(0)', 'not_running']
   ]) {
     await add('task', "require('node:fs').appendFileSync('runs', 'x'); " + source)
     await command('task', 'start')
@@ -182,13 +182,26 @@ test('manual stop by signal is successful', async t => {
   assert.equal((await list())[0].status, 'stopped')
 })
 
+test('Stop reports a nonzero exit from the script termination handler', async t => {
+  const { root, list, add, command } = await fixture(t)
+  await add('loop', `
+    process.on('SIGTERM', () => process.exit(2))
+    require('node:fs').writeFileSync('ready', 'ok')
+    setInterval(() => {}, 500)
+  `)
+  await command('loop', 'start')
+  await until(() => readFile(join(root, 'loop/ready')).catch(() => false))
+  assert.equal((await command('loop', 'stop')).status, 'failed')
+  assert.equal((await list())[0].status, 'failed')
+})
+
 test('spawn error records failed and releases the command lock', async t => {
   const { root, manager, add, command } = await fixture(t)
   await assert.rejects(manager.run('missing', join(root, 'missing'), 'start'), { code: 'ENOENT' })
   assert.equal(manager.status('missing'), 'failed')
   await add('missing', 'process.exit(0)')
   await command('missing', 'start')
-  await until(() => manager.status('missing') === 'stopped')
+  await until(() => manager.status('missing') === 'not_running')
 })
 
 async function subscribe(url) {
@@ -210,7 +223,7 @@ test('two subscribers share discovery, including index.js added to an empty fold
   const b = await subscribe(url)
   assert.deepEqual(a.messages, [{ scripts: [], timezone: 'UTC' }])
   await writeFile(join(dir, 'index.js'), '')
-  const ready = { timezone: 'UTC', scripts: [{ name: 'demo', status: 'stopped' }] }
+  const ready = { timezone: 'UTC', scripts: [{ name: 'demo', status: 'not_running' }] }
   await until(() => b.messages.length === 2)
   assert.deepEqual(b.messages[1], ready)
   await rename(dir, join(root, 'renamed'))
@@ -240,9 +253,9 @@ test('WebSocket broadcasts real process transitions and sends current state on r
   assert.deepEqual(c.messages, [a.messages.at(-1)])
   await add('job', 'process.exit(0)')
   await command('job', 'start')
-  await until(() => a.messages.at(-1).scripts[0].status === 'stopped')
+  await until(() => a.messages.at(-1).scripts[0].status === 'not_running')
   assert.deepEqual(a.messages.map(event => event.scripts[0].status), [
-    'stopped', 'started', 'stopped', 'started', 'stopped', 'started', 'failed', 'started', 'stopped'
+    'not_running', 'executing', 'stopped', 'executing', 'stopped', 'executing', 'failed', 'executing', 'not_running'
   ])
 })
 
@@ -292,25 +305,27 @@ test('HTTP validates before stopping or replacing a schedule and publishes chang
   for (const cron of ['@daily', '* * * *', '* * * * * *', '0 25 * * *', '0 0 31 2 *', '*/0 * * * *', null, 123]) {
     await command('task', 'start', 400, cron)
   }
-  await command('task', 'start', 200, first)
+  assert.equal((await command('task', 'start', 200, first)).status, 'waiting')
+  assert.deepEqual(await list(), [{ name: 'task', status: 'waiting' }])
   await until(() => b.messages.at(-1).scripts[0].scheduled)
   await command('task', 'start', 200, second)
   await command('task', 'restart', 400, 'wrong')
   assert.deepEqual((await subscribe(url)).messages[0].scripts[0],
-    { name: 'task', status: 'stopped', cron: first, scheduled: true })
+    { name: 'task', status: 'waiting', cron: first, scheduled: true })
   await command('task', 'restart', 200, second)
   await until(() => b.messages.at(-1).scripts[0].cron === second)
-  await command('task', 'stop')
+  assert.equal((await command('task', 'stop')).status, 'stopped')
   await until(() => [a, b].every(tab => tab.messages.at(-1).scripts[0].scheduled === false))
-  assert.equal(b.messages.at(-1).scripts[0].cron, second)
+  assert.deepEqual(b.messages.at(-1).scripts[0],
+    { name: 'task', status: 'stopped', cron: second, scheduled: false })
   assert.deepEqual(a.messages, b.messages)
   await assert.rejects(readFile(join(root, 'task/runs')), { code: 'ENOENT' })
-  await command('task', 'start', 200, first)
-  await command('task', 'restart', 200, '   ')
-  await until(async () => (await list())[0].status === 'stopped')
+  assert.equal((await command('task', 'start', 200, first)).status, 'waiting')
+  assert.equal((await command('task', 'restart', 200, '   ')).status, 'executing')
+  await until(async () => (await list())[0].status === 'not_running')
   assert.equal(await readFile(join(root, 'task/runs'), 'utf8'), 'x')
-  await until(() => a.messages.at(-1).scripts[0].status === 'stopped' && !a.messages.at(-1).scripts[0].scheduled)
-  assert.deepEqual(a.messages.at(-1).scripts[0], { name: 'task', status: 'stopped' })
+  await until(() => a.messages.at(-1).scripts[0].status === 'not_running' && !a.messages.at(-1).scripts[0].scheduled)
+  assert.deepEqual(a.messages.at(-1).scripts[0], { name: 'task', status: 'not_running' })
 })
 
 test('cron waits for the original deadline after downtime, skips missed runs and persists Stop', { timeout: 5000 }, async t => {
@@ -346,8 +361,9 @@ test('cron waits for the original deadline after downtime, skips missed runs and
   const started = once(instance.manager, 'change')
   clock.tick(1)
   await started
-  assert.equal(instance.manager.status('backup'), 'started')
+  assert.equal(instance.scheduler.status('backup'), 'executing')
   await once(instance.manager, 'change')
+  assert.equal(instance.scheduler.status('backup'), 'waiting')
   assert.equal(await runs(), 'x')
   await shutdown()
 
@@ -355,11 +371,12 @@ test('cron waits for the original deadline after downtime, skips missed runs and
   instance = createApp(root, options)
   clock.tick(60_000)
   await instance.checkScripts()
-  assert.equal(instance.manager.status('backup'), 'stopped')
+  assert.equal(instance.scheduler.status('backup'), 'waiting')
   assert.equal(await runs(), 'x')
   await instance.scheduler.run('backup', 'stop')
   await shutdown()
   instance = createApp(root, options)
+  assert.equal(instance.scheduler.status('backup'), 'stopped')
   assert.deepEqual(instance.scheduler.get('backup'), { cron: '0 9 * * *', scheduled: false })
   clock.tick(24 * 60 * 60_000)
   await instance.checkScripts()
@@ -390,13 +407,80 @@ test('cron skips overlapping runs, stops active children and rechecks the script
   await checkScripts()
   assert.equal(run.mock.callCount(), 1)
   await scheduler.run('loop', 'stop')
-  assert.equal(manager.status('loop'), 'stopped')
+  assert.equal(scheduler.status('loop'), 'stopped')
   await rename(entry, join(dir, 'other.js'))
   await symlink('other.js', entry)
   await scheduler.run('loop', 'start', '* * * * *')
   clock.tick(60_000)
   await checkScripts()
   assert.equal(run.mock.callCount(), 2)
+})
+
+test('failed cron run disables the schedule until explicitly enabled again', { timeout: 5000 }, async t => {
+  const { root, add, manager, scheduler, live } = await fixture(t)
+  await add('task', 'process.exit(1)')
+  const { messages } = await subscribe(await live())
+  const clock = t.mock.timers
+  clock.enable({ apis: ['Date', 'setTimeout'], now: Date.parse('2026-03-02T05:30:00Z') })
+  const cron = '* * * * *'
+  const run = t.mock.method(manager, 'run')
+  await scheduler.run('task', 'start', cron)
+  async function runMinute(expected) {
+    const started = once(manager, 'change')
+    clock.tick(60_000)
+    await started
+    assert.equal(scheduler.status('task'), 'executing')
+    await once(manager, 'change')
+    assert.equal(scheduler.status('task'), expected)
+  }
+  await runMinute('failed')
+  await until(() => messages.at(-1).scripts[0].status === 'failed')
+  assert.deepEqual(messages.at(-1).scripts[0], { name: 'task', status: 'failed', cron, scheduled: false })
+  assert.equal(messages.some(({ scripts }) => scripts[0].status === 'failed' && scripts[0].scheduled), false)
+
+  const restored = createApp(root, { dataDir: join(root, '.data'), timezone: 'UTC' })
+  t.after(() => restored.scheduler.close())
+  assert.deepEqual(restored.scheduler.get('task'), { cron, scheduled: false })
+  assert.equal(restored.scheduler.status('task'), 'stopped')
+  await add('task', 'process.exit(0)')
+  clock.tick(60_000)
+  await restored.checkScripts()
+  assert.equal(run.mock.callCount(), 1)
+  assert.equal(scheduler.status('task'), 'failed')
+
+  await scheduler.run('task', 'start', cron)
+  assert.equal(scheduler.status('task'), 'waiting')
+  await runMinute('waiting')
+  assert.equal(scheduler.get('task').scheduled, true)
+})
+
+test('unexpected signal disables only the failed job even if saving fails', { timeout: 5000 }, async t => {
+  const errors = t.mock.method(console, 'error', () => {})
+  const { root, add, manager, scheduler } = await fixture(t)
+  const clock = t.mock.timers
+  clock.enable({ apis: ['Date', 'setTimeout'], now: Date.parse('2026-03-02T05:30:00Z') })
+  await add('task', "process.kill(process.pid, 'SIGTERM')")
+  await add('other', '')
+  await scheduler.run('task', 'start', '* * * * *')
+  await scheduler.run('other', 'start', '0 12 * * *')
+  await mkdir(join(root, '.data/schedules.json.tmp'))
+  const failed = once(manager, 'failed')
+  clock.tick(60_000)
+  await failed
+  assert.equal(scheduler.status('task'), 'failed')
+  assert.equal(scheduler.get('task').scheduled, false)
+  assert.equal(scheduler.status('other'), 'waiting')
+  assert.equal(errors.mock.callCount(), 1)
+  assert.equal(errors.mock.calls[0].arguments[1], 'task')
+})
+
+test('Stop preserves a failed result and enabling a new schedule clears it', async t => {
+  const { add, list, command } = await fixture(t)
+  await add('task', 'process.exit(1)')
+  await command('task', 'start')
+  await until(async () => (await list())[0].status === 'failed')
+  assert.equal((await command('task', 'stop')).status, 'failed')
+  assert.equal((await command('task', 'start', 200, '0 12 * * *')).status, 'waiting')
 })
 
 test('failed save keeps the previous schedule in memory and on disk', async t => {
@@ -417,9 +501,9 @@ test('Restart with cron stops a running script and waits, invalid Restart leaves
   await add('task', 'setInterval(() => {}, 1000)')
   await command('task', 'start')
   await command('task', 'restart', 400, 'invalid')
-  assert.equal(manager.status('task'), 'started')
+  assert.equal(manager.status('task'), 'executing')
   const cron = '0 12 * * *'
   await command('task', 'restart', 200, cron)
-  assert.equal(manager.status('task'), 'stopped')
+  assert.equal(scheduler.status('task'), 'waiting')
   assert.deepEqual(scheduler.get('task'), { cron, scheduled: true })
 })

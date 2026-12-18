@@ -36,7 +36,7 @@ thead {
 td, th { padding: 0 20px; height: 76px }
 thead th { height: 52px; border-bottom: 1px solid var(--line); font-weight: 600 }
 thead th:first-child { width: 10% }
-thead th:nth-child(3) { width: 136px }
+thead th:nth-child(3) { width: 150px }
 thead th:nth-child(4) { width: 224px }
 thead th:last-child { width: 325px; text-align: right; padding-right: 28px }
 tr > :first-child { padding-left: 28px }
@@ -49,10 +49,14 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
 .name svg { width: 19px; flex: none; color: #7969dc }
 .status {
   display: inline-flex; gap: 7px; align-items: center; padding: 6px 11px; color: #555f76;
-  background: #f0f2f7; border-radius: 18px; font-size: 13px; font-weight: 500;
+  background: #f0f2f7; border-radius: 18px; white-space: nowrap; font-size: 13px; font-weight: 500;
 }
-[data-status=started] { color: #087751; background: #e4f8ef }
-[data-status=started]::before { background: #14a572 }
+[data-status=executing] { color: #087751; background: #e4f8ef }
+[data-status=executing]::before { background: #14a572 }
+[data-status=waiting] { color: #3357ab; background: #eaf1ff }
+[data-status=waiting]::before { background: #507ae1 }
+[data-status=stopped] { color: #8c4c0a; background: #fff3df }
+[data-status=stopped]::before { background: #d88723 }
 [data-status=failed] { color: #b5304c; background: #ffebef }
 [data-status=failed]::before { background: #e0475d }
 #timezone { font-size: 10px; text-transform: none; letter-spacing: 0; overflow-wrap: anywhere }
@@ -96,14 +100,14 @@ code {
   button svg { width: 17px; height: 17px }
   .actions { padding: 0; gap: 5px }
   thead th:last-child { width: 150px; padding-right: 12px }
-  thead th:nth-child(3) { width: 110px }
+  thead th:nth-child(3) { width: 130px }
   thead th:nth-child(4) { width: 164px }
   thead th:first-child { width: 65px }
   td, th, tr > :first-child { padding: 0 10px }
 }
 @media (max-width: 650px) {
   table, thead, tbody { display: block }
-  tr { display: grid; grid-template-columns: 58px minmax(0, 1fr) 106px 150px; align-items: center }
+  tr { display: grid; grid-template-columns: 58px minmax(0, 1fr) 130px 150px; align-items: center }
   thead th { display: flex; align-items: center }
   thead th:last-child { justify-content: flex-end }
   thead th:nth-child(4) { display: none }
@@ -119,11 +123,11 @@ code {
   #connection { font-size: 12px }
   h1 { margin: 34px 6px 18px; font-size: 26px }
   thead { font-size: 10px; letter-spacing: .3px }
-  tr { grid-template-columns: 44px minmax(0, 1fr) 78px 116px }
+  tr { grid-template-columns: 44px minmax(0, 1fr) 92px 116px }
   td, th, tr > :first-child { padding: 0 3px }
   thead th:first-child { width: 44px }
   tr > :first-child { text-align: center }
-  thead th:nth-child(3) { width: 78px }
+  thead th:nth-child(3) { width: 92px }
   thead th:last-child { width: 116px }
   .name svg { display: none }
   tbody, tbody td:first-child { font-size: 13px }
