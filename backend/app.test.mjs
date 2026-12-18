@@ -305,13 +305,13 @@ test('HTTP validates before stopping or replacing a schedule and publishes chang
   for (const cron of ['@daily', '* * * *', '* * * * * *', '0 25 * * *', '0 0 31 2 *', '*/0 * * * *', null, 123]) {
     await command('task', 'start', 400, cron)
   }
-  assert.equal((await command('task', 'start', 200, first)).status, 'waiting')
-  assert.deepEqual(await list(), [{ name: 'task', status: 'waiting' }])
+  assert.equal((await command('task', 'start', 200, first)).status, 'running')
+  assert.deepEqual(await list(), [{ name: 'task', status: 'running' }])
   await until(() => b.messages.at(-1).scripts[0].scheduled)
   await command('task', 'start', 200, second)
   await command('task', 'restart', 400, 'wrong')
   assert.deepEqual((await subscribe(url)).messages[0].scripts[0],
-    { name: 'task', status: 'waiting', cron: first, scheduled: true })
+    { name: 'task', status: 'running', cron: first, scheduled: true })
   await command('task', 'restart', 200, second)
   await until(() => b.messages.at(-1).scripts[0].cron === second)
   assert.equal((await command('task', 'stop')).status, 'stopped')
@@ -320,7 +320,7 @@ test('HTTP validates before stopping or replacing a schedule and publishes chang
     { name: 'task', status: 'stopped', cron: second, scheduled: false })
   assert.deepEqual(a.messages, b.messages)
   await assert.rejects(readFile(join(root, 'task/runs')), { code: 'ENOENT' })
-  assert.equal((await command('task', 'start', 200, first)).status, 'waiting')
+  assert.equal((await command('task', 'start', 200, first)).status, 'running')
   assert.equal((await command('task', 'restart', 200, '   ')).status, 'executing')
   await until(async () => (await list())[0].status === 'not_running')
   assert.equal(await readFile(join(root, 'task/runs'), 'utf8'), 'x')
@@ -363,7 +363,7 @@ test('cron waits for the original deadline after downtime, skips missed runs and
   await started
   assert.equal(instance.scheduler.status('backup'), 'executing')
   await once(instance.manager, 'change')
-  assert.equal(instance.scheduler.status('backup'), 'waiting')
+  assert.equal(instance.scheduler.status('backup'), 'running')
   assert.equal(await runs(), 'x')
   await shutdown()
 
@@ -371,7 +371,7 @@ test('cron waits for the original deadline after downtime, skips missed runs and
   instance = createApp(root, options)
   clock.tick(60_000)
   await instance.checkScripts()
-  assert.equal(instance.scheduler.status('backup'), 'waiting')
+  assert.equal(instance.scheduler.status('backup'), 'running')
   assert.equal(await runs(), 'x')
   await instance.scheduler.run('backup', 'stop')
   await shutdown()
@@ -449,8 +449,8 @@ test('failed cron run disables the schedule until explicitly enabled again', { t
   assert.equal(scheduler.status('task'), 'failed')
 
   await scheduler.run('task', 'start', cron)
-  assert.equal(scheduler.status('task'), 'waiting')
-  await runMinute('waiting')
+  assert.equal(scheduler.status('task'), 'running')
+  await runMinute('running')
   assert.equal(scheduler.get('task').scheduled, true)
 })
 
@@ -469,7 +469,7 @@ test('unexpected signal disables only the failed job even if saving fails', { ti
   await failed
   assert.equal(scheduler.status('task'), 'failed')
   assert.equal(scheduler.get('task').scheduled, false)
-  assert.equal(scheduler.status('other'), 'waiting')
+  assert.equal(scheduler.status('other'), 'running')
   assert.equal(errors.mock.callCount(), 1)
   assert.equal(errors.mock.calls[0].arguments[1], 'task')
 })
@@ -480,7 +480,7 @@ test('Stop preserves a failed result and enabling a new schedule clears it', asy
   await command('task', 'start')
   await until(async () => (await list())[0].status === 'failed')
   assert.equal((await command('task', 'stop')).status, 'failed')
-  assert.equal((await command('task', 'start', 200, '0 12 * * *')).status, 'waiting')
+  assert.equal((await command('task', 'start', 200, '0 12 * * *')).status, 'running')
 })
 
 test('failed save keeps the previous schedule in memory and on disk', async t => {
@@ -504,6 +504,6 @@ test('Restart with cron stops a running script and waits, invalid Restart leaves
   assert.equal(manager.status('task'), 'executing')
   const cron = '0 12 * * *'
   await command('task', 'restart', 200, cron)
-  assert.equal(scheduler.status('task'), 'waiting')
+  assert.equal(scheduler.status('task'), 'running')
   assert.deepEqual(scheduler.get('task'), { cron, scheduled: true })
 })
