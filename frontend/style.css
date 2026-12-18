@@ -61,9 +61,6 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
 [data-status=failed]::before { background: #e0475d }
 #timezone { font-size: 10px; text-transform: none; letter-spacing: 0; overflow-wrap: anywhere }
 .cron { padding-block: 10px }
-.cron small:not([hidden]) { display: block; margin-top: 4px; font-size: 12px; overflow-wrap: anywhere }
-.cron .active { color: #087751 }
-.cron .invalid { color: #b31b3c }
 .cron label { display: flex; align-items: center; gap: 10px }
 .cron label span { display: none }
 .cron input {

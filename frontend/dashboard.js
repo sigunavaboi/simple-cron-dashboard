@@ -38,11 +38,8 @@ function controls(row, name) {
   const cron = input.value.trim()
   const invalid = cron !== input.dataset.saved && !isValid(cron)
   const running = row.querySelector('.status').dataset.status === 'executing'
-  const active = row.querySelector('.active')
-  const scheduled = !active.hidden
-  active.textContent = cron === input.dataset.saved ? 'Включено' : 'Действует ' + input.dataset.saved
+  const scheduled = input.dataset.scheduled === 'true'
   input.setAttribute('aria-invalid', String(invalid))
-  row.querySelector('.invalid').hidden = !invalid
   const locked = !snapshot || pending.has(name)
   input.disabled = locked
   for (const button of row.querySelectorAll('button')) {
@@ -90,7 +87,7 @@ function render(scripts) {
     input.dataset.saved = cron
     input.title = 'Минута, час, день месяца, месяц, день недели (' + timezone + '). Например, 0 9 * * *'
     row.querySelector('.cron label span').textContent = 'Cron\n' + timezone
-    row.querySelector('.active').hidden = !scheduled
+    input.dataset.scheduled = String(scheduled)
     controls(row, name)
   })
 }
