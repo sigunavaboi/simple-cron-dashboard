@@ -20,10 +20,19 @@ export function createScheduler({ dataDir, timezone, root, manager, checkScripts
     }
   }
 
+  function status(name) {
+    const processStatus = manager.status(name)
+    if (processStatus === 'executing' || processStatus === 'failed') return processStatus
+    const schedule = schedules.get(name)
+    if (!schedule) return processStatus
+    return schedule.scheduled ? 'waiting' : 'stopped'
+  }
+
   function activate(name, job) {
+    manager.clearOutcome(name)
     jobs.set(name, job)
     job.schedule(async () => {
-      if (busy.has(name) || manager.status(name) === 'started') return
+      if (busy.has(name) || manager.isRunning(name)) return
       try {
         const { names } = await checkScripts()
         // Stop or Restart may have replaced this job while discovery was in flight.
@@ -65,7 +74,7 @@ export function createScheduler({ dataDir, timezone, root, manager, checkScripts
     const cron = stopping ? old?.cron : expression.trim()
     const job = cron && !stopping ? parse(cron) : null
     if (cron && !stopping && !job) return 400
-    if (action === 'start' && (old?.scheduled || manager.status(name) === 'started')) return 200
+    if (action === 'start' && (old?.scheduled || manager.isRunning(name))) return 200
 
     busy.add(name)
     try {
@@ -93,5 +102,5 @@ export function createScheduler({ dataDir, timezone, root, manager, checkScripts
     jobs.clear()
   }
 
-  return { run, close, get: name => schedules.get(name) }
+  return { run, close, status, get: name => schedules.get(name) }
 }

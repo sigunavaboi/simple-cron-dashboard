@@ -48,7 +48,7 @@ export function createApp(root = process.env.SCRIPTS_DIR || '/scripts', {
   const scheduler = createScheduler({ dataDir, timezone, root, manager, checkScripts, publish })
 
   function withStatus(names) {
-    return names.map(name => ({ name, status: manager.status(name) }))
+    return names.map(name => ({ name, status: scheduler.status(name) }))
   }
 
   function publish() {
@@ -138,7 +138,7 @@ export function createApp(root = process.env.SCRIPTS_DIR || '/scripts', {
     if (typeof cron !== 'string' || cron.length > 128) return res.sendStatus(400)
     const result = await scheduler.run(name, action, cron)
     if (result !== 200) return res.sendStatus(result)
-    res.json({ name, status: manager.status(name) })
+    res.json({ name, status: scheduler.status(name) })
   })
 
   app.use(express.static(frontend))

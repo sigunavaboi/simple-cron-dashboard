@@ -9,6 +9,13 @@ const defaultTitle = emptyTitle.textContent
 const connection = document.querySelector('#connection')
 const error = document.querySelector('#error')
 const template = document.querySelector('#row')
+const statusLabels = {
+  not_running: 'Not running',
+  executing: 'Executing',
+  waiting: 'Waiting',
+  stopped: 'Stopped',
+  failed: 'Failed'
+}
 const rows = new Map()
 const pending = new Set()
 let timezone
@@ -30,7 +37,7 @@ function controls(row, name) {
   const input = row.querySelector('input')
   const cron = input.value.trim()
   const invalid = cron !== input.dataset.saved && !isValid(cron)
-  const running = row.querySelector('.status').dataset.status === 'started'
+  const running = row.querySelector('.status').dataset.status === 'executing'
   const active = row.querySelector('.active')
   const scheduled = !active.hidden
   active.textContent = cron === input.dataset.saved ? 'Включено' : 'Действует ' + input.dataset.saved
@@ -75,7 +82,7 @@ function render(scripts) {
     if (row !== body.children[index]) body.insertBefore(row, body.children[index] || null)
     row.cells[0].textContent = index + 1
     const badge = row.querySelector('.status')
-    badge.textContent = status
+    badge.textContent = statusLabels[status]
     badge.dataset.status = status
     const input = row.querySelector('input')
     // Keep an unsent edit when a process exits or another tab changes the schedule.

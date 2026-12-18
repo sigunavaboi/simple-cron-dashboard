@@ -4,12 +4,20 @@ import { join } from 'node:path'
 
 export class Manager extends EventEmitter {
   #running = new Map()
-  #failed = new Set()
+  #outcomes = new Map()
   #busy = new Set()
 
+  isRunning(name) {
+    return this.#running.has(name)
+  }
+
   status(name) {
-    if (this.#running.has(name)) return 'started'
-    return this.#failed.has(name) ? 'failed' : 'stopped'
+    if (this.isRunning(name)) return 'executing'
+    return this.#outcomes.get(name) ?? 'not_running'
+  }
+
+  clearOutcome(name) {
+    this.#outcomes.delete(name)
   }
 
   async run(name, directory, action) {
@@ -25,8 +33,8 @@ export class Manager extends EventEmitter {
   }
 
   async #start(name, directory) {
-    if (this.#running.has(name)) return
-    this.#failed.delete(name)
+    if (this.isRunning(name)) return
+    this.clearOutcome(name)
     try {
       const child = spawn(process.execPath, [join(directory, 'index.js')], {
         cwd: directory,
@@ -35,14 +43,16 @@ export class Manager extends EventEmitter {
       const job = { child, stopping: false }
       child.once('exit', (code, signal) => {
         this.#running.delete(name)
-        if (!job.stopping && (signal || code !== 0)) this.#failed.add(name)
+        const requestedSignal = job.stopping && (signal === 'SIGTERM' || signal === 'SIGKILL')
+        if (code !== 0 && !requestedSignal) this.#outcomes.set(name, 'failed')
+        else if (job.stopping) this.#outcomes.set(name, 'stopped')
         this.emit('change')
       })
       await once(child, 'spawn')
       this.#running.set(name, job)
       this.emit('change')
     } catch (error) {
-      this.#failed.add(name)
+      this.#outcomes.set(name, 'failed')
       this.emit('change')
       throw error
     }
@@ -54,7 +64,7 @@ export class Manager extends EventEmitter {
 
     const { child } = job
     const exited = once(child, 'exit')
-    // Keep the process visible as started until the OS confirms its exit.
+    // Keep the process visible as executing until the OS confirms its exit.
     job.stopping = child.kill('SIGTERM')
     const timer = setTimeout(() => child.kill('SIGKILL'), 3000)
     try {
