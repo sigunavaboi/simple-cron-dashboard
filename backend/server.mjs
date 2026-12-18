@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import { createApp } from './app.mjs'
 
-const { app, manager, startUpdates } = createApp()
+const { app, manager, scheduler, startUpdates } = createApp()
 const server = createServer(app)
 const stopUpdates = await startUpdates(server)
 const host = process.env.HOST || '127.0.0.1'
@@ -14,6 +14,7 @@ let closing = false
 function shutdown() {
   if (closing) return
   closing = true
+  scheduler.close()
   stopUpdates()
   server.close(async () => {
     try {
