@@ -36,15 +36,10 @@ function isValid(expression) {
 function controls(row, name) {
   const input = row.querySelector('input')
   const cron = input.value.trim()
-  const edited = cron !== input.dataset.saved
-  const invalid = edited && !isValid(cron)
+  const invalid = cron !== input.dataset.saved && !isValid(cron)
   const running = row.querySelector('.status').dataset.status === 'executing'
-  const active = row.querySelector('.active')
   const scheduled = input.dataset.scheduled === 'true'
-  active.hidden = !scheduled || !edited
-  active.textContent = active.hidden ? '' : 'Действует ' + input.dataset.saved
   input.setAttribute('aria-invalid', String(invalid))
-  row.querySelector('.invalid').hidden = !invalid
   const locked = !snapshot || pending.has(name)
   input.disabled = locked
   for (const button of row.querySelectorAll('button')) {
