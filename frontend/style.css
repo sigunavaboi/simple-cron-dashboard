@@ -36,7 +36,8 @@ thead {
 td, th { padding: 0 20px; height: 76px }
 thead th { height: 52px; border-bottom: 1px solid var(--line); font-weight: 600 }
 thead th:first-child { width: 10% }
-thead th:nth-child(3) { width: 20% }
+thead th:nth-child(3) { width: 136px }
+thead th:nth-child(4) { width: 224px }
 thead th:last-child { width: 325px; text-align: right; padding-right: 28px }
 tr > :first-child { padding-left: 28px }
 tbody { font-size: 15px }
@@ -54,6 +55,20 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
 [data-status=started]::before { background: #14a572 }
 [data-status=failed] { color: #b5304c; background: #ffebef }
 [data-status=failed]::before { background: #e0475d }
+#timezone { font-size: 10px; text-transform: none; letter-spacing: 0; overflow-wrap: anywhere }
+.cron { padding-block: 10px }
+.cron small:not([hidden]) { display: block; margin-top: 4px; font-size: 12px; overflow-wrap: anywhere }
+.cron .active { color: #087751 }
+.cron .invalid { color: #b31b3c }
+.cron label { display: flex; align-items: center; gap: 10px }
+.cron label span { display: none }
+.cron input {
+  width: 100%; min-width: 0; height: 34px; padding: 0 10px; border-radius: 8px;
+  color: inherit; border: 1px solid #dfe2eb; font: 14px ui-monospace, monospace;
+}
+.cron input::placeholder { font: 13px Arial, sans-serif; color: #777e96 }
+.cron input:focus { outline: 2px solid #b5acff; outline-offset: 1px }
+.cron input[aria-invalid=true] { border-color: #db405f; background: #fff1f4; outline-color: #db405f }
 .actions { justify-content: flex-end; gap: 8px; padding-right: 8px }
 button {
   background: white; color: #454d67; border-radius: 8px; border: 1px solid #dfe2eb;
@@ -74,7 +89,7 @@ code {
   white-space: nowrap; padding: 4px 7px; background: #f3f1ff; color: #5c4bc3;
   font: 13px ui-monospace, monospace; border-radius: 5px;
 }
-@media (max-width: 820px) {
+@media (max-width: 960px) {
   .wrap { width: 95% }
   button { width: 38px; height: 38px; padding: 0 }
   button span { display: none }
@@ -82,15 +97,30 @@ code {
   .actions { padding: 0; gap: 5px }
   thead th:last-child { width: 150px; padding-right: 12px }
   thead th:nth-child(3) { width: 110px }
+  thead th:nth-child(4) { width: 164px }
   thead th:first-child { width: 65px }
   td, th, tr > :first-child { padding: 0 10px }
+}
+@media (max-width: 650px) {
+  table, thead, tbody { display: block }
+  tr { display: grid; grid-template-columns: 58px minmax(0, 1fr) 106px 150px; align-items: center }
+  thead th { display: flex; align-items: center }
+  thead th:last-child { justify-content: flex-end }
+  thead th:nth-child(4) { display: none }
+  tr > :first-child { justify-content: center; text-align: center }
+  td, tbody th { align-content: center; height: auto }
+  .cron { grid-column: 1 / -1; grid-row: 2; padding: 0 12px 12px }
+  .cron label span { flex: none; white-space: pre-line; max-width: 38%; overflow-wrap: anywhere; display: inline; font-size: 11px; color: #696f86; text-transform: uppercase }
+  .cron input { height: 36px; font-size: 16px }
+  tbody tr { padding-top: 6px; row-gap: 4px }
 }
 @media (max-width: 540px) {
   .bar { height: 64px; padding: 0 6px }
   #connection { font-size: 12px }
   h1 { margin: 34px 6px 18px; font-size: 26px }
   thead { font-size: 10px; letter-spacing: .3px }
-  td, th, tr > :first-child { padding: 0 3px; height: 62px }
+  tr { grid-template-columns: 44px minmax(0, 1fr) 78px 116px }
+  td, th, tr > :first-child { padding: 0 3px }
   thead th:first-child { width: 44px }
   tr > :first-child { text-align: center }
   thead th:nth-child(3) { width: 78px }

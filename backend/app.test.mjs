@@ -9,11 +9,12 @@ import { createApp } from './app.mjs'
 
 async function fixture(t, build = createApp) {
   const root = await mkdtemp(join(process.cwd(), '.test-scripts-'))
-  const { app, manager, startUpdates } = build(root)
+  const { app, manager, scheduler, startUpdates } = build(root, { dataDir: join(root, '.data'), timezone: 'UTC' })
   let stopUpdates
   const server = app.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(async () => {
+    scheduler.close()
     stopUpdates?.()
     await new Promise(resolve => server.close(resolve))
     await manager.stopAll()
@@ -25,9 +26,11 @@ async function fixture(t, build = createApp) {
     await mkdir(join(root, name), { recursive: true })
     await writeFile(join(root, name, 'index.js'), source)
   }
-  async function command(name, action, expected = 200) {
+  async function command(name, action, expected = 200, cron) {
     const response = await fetch(api + '/' + encodeURIComponent(name) + '/' + action, {
-      method: 'POST', headers: { 'X-Cron-Action': '1' }
+      method: 'POST',
+      headers: { 'X-Cron-Action': '1', ...(cron !== undefined && { 'Content-Type': 'application/json' }) },
+      body: cron === undefined ? undefined : JSON.stringify({ cron })
     })
     assert.equal(response.status, expected)
     if (response.ok) return response.json()
@@ -36,7 +39,7 @@ async function fixture(t, build = createApp) {
     stopUpdates = await startUpdates(server, options)
     return 'ws://127.0.0.1:' + server.address().port + '/ws'
   }
-  return { root, manager, api, list, add, command, live }
+  return { root, manager, scheduler, api, list, add, command, live }
 }
 
 async function until(check) {
@@ -53,9 +56,9 @@ test('SCRIPTS_DIR controls discovery, working directory and execution', async t 
     if (previous === undefined) delete process.env.SCRIPTS_DIR
     else process.env.SCRIPTS_DIR = previous
   })
-  const { root, list, add, command } = await fixture(t, directory => {
+  const { root, list, add, command } = await fixture(t, (directory, options) => {
     process.env.SCRIPTS_DIR = directory
-    return createApp()
+    return createApp(undefined, options)
   })
   await add('example', "require('node:fs').writeFileSync('cwd', process.cwd())")
   assert.deepEqual(await list(), [{ name: 'example', status: 'stopped' }])
@@ -69,7 +72,7 @@ test('SCRIPTS_DIR controls discovery, working directory and execution', async t 
 test('missing directory returns 503, stays absent and recovers without restart', async t => {
   const errors = t.mock.method(console, 'error', () => {})
   const info = t.mock.method(console, 'info', () => {})
-  const { root, api, list, command } = await fixture(t, directory => createApp(join(directory, 'scripts')))
+  const { root, api, list, command } = await fixture(t, (dir, options) => createApp(join(dir, 'scripts'), options))
   const dir = join(root, 'scripts')
   const response = await fetch(api)
   assert.equal(response.status, 503)
@@ -91,7 +94,7 @@ test('missing directory returns 503, stays absent and recovers without restart',
 test('empty directory without search permission reports an access error', { skip: process.getuid?.() === 0 }, async t => {
   const root = await mkdtemp(join(process.cwd(), '.test-scripts-'))
   t.after(() => rm(root, { recursive: true, force: true }))
-  const { checkScripts } = createApp(root)
+  const { checkScripts } = createApp(root, { dataDir: join(root, '.data') })
   await chmod(root, 0o400)
   try {
     assert.match((await checkScripts()).message, /Нет доступа/)
@@ -205,9 +208,9 @@ test('two subscribers share discovery, including index.js added to an empty fold
   const url = await live()
   const a = await subscribe(url)
   const b = await subscribe(url)
-  assert.deepEqual(a.messages, [{ scripts: [] }])
+  assert.deepEqual(a.messages, [{ scripts: [], timezone: 'UTC' }])
   await writeFile(join(dir, 'index.js'), '')
-  const ready = { scripts: [{ name: 'demo', status: 'stopped' }] }
+  const ready = { timezone: 'UTC', scripts: [{ name: 'demo', status: 'stopped' }] }
   await until(() => b.messages.length === 2)
   assert.deepEqual(b.messages[1], ready)
   await rename(dir, join(root, 'renamed'))
@@ -215,7 +218,7 @@ test('two subscribers share discovery, including index.js added to an empty fold
   await rm(join(root, 'renamed/index.js'))
   await until(() => a.messages.length === 4 && b.messages.length === 4)
   assert.deepEqual(a.messages, b.messages)
-  assert.deepEqual(b.messages[3], { scripts: [] })
+  assert.deepEqual(b.messages[3], { scripts: [], timezone: 'UTC' })
 })
 
 test('WebSocket broadcasts real process transitions and sends current state on reconnect', async t => {
@@ -256,13 +259,13 @@ test('connections use cached data but commands still check files', async t => {
   assert.deepEqual(b.messages, a.messages)
   await command('old', 'start', 404)
   await until(() => b.messages.length === 2)
-  assert.deepEqual(b.messages[1], { scripts: [] })
+  assert.deepEqual(b.messages[1], { scripts: [], timezone: 'UTC' })
 })
 
 test('fallback recovers after watch failure and does not repeat unchanged snapshots', async t => {
   t.mock.method(console, 'warn', () => {})
   const watchDir = () => { throw Object.assign(new Error(), { code: 'ENOSPC' }) }
-  const { live, add } = await fixture(t, dir => createApp(join(dir, 'scripts')))
+  const { live, add } = await fixture(t, (dir, options) => createApp(join(dir, 'scripts'), options))
   const client = await subscribe(await live({ watchDir, interval: 50 }))
   assert.match(client.messages[0].message, /не подключена/)
   await add('scripts/recovered', '')
@@ -276,4 +279,144 @@ test('WebSocket rejects cross-origin browser connections', async t => {
   const socket = new WebSocket(await live(), { origin: 'https://other.invalid' })
   const [error] = await once(socket, 'error')
   assert.match(error.message, /403/)
+})
+
+test('HTTP validates before stopping or replacing a schedule and publishes changes to both tabs', async t => {
+  const { root, add, command, live, list } = await fixture(t)
+  await add('task', "require('node:fs').appendFileSync('runs', 'x')")
+  const url = await live()
+  const a = await subscribe(url)
+  const b = await subscribe(url)
+  const first = '0 9 * * MON-FRI'
+  const second = '30 10 * * *'
+  for (const cron of ['@daily', '* * * *', '* * * * * *', '0 25 * * *', '0 0 31 2 *', '*/0 * * * *', null, 123]) {
+    await command('task', 'start', 400, cron)
+  }
+  await command('task', 'start', 200, first)
+  await until(() => b.messages.at(-1).scripts[0].scheduled)
+  await command('task', 'start', 200, second)
+  await command('task', 'restart', 400, 'wrong')
+  assert.deepEqual((await subscribe(url)).messages[0].scripts[0],
+    { name: 'task', status: 'stopped', cron: first, scheduled: true })
+  await command('task', 'restart', 200, second)
+  await until(() => b.messages.at(-1).scripts[0].cron === second)
+  await command('task', 'stop')
+  await until(() => [a, b].every(tab => tab.messages.at(-1).scripts[0].scheduled === false))
+  assert.equal(b.messages.at(-1).scripts[0].cron, second)
+  assert.deepEqual(a.messages, b.messages)
+  await assert.rejects(readFile(join(root, 'task/runs')), { code: 'ENOENT' })
+  await command('task', 'start', 200, first)
+  await command('task', 'restart', 200, '   ')
+  await until(async () => (await list())[0].status === 'stopped')
+  assert.equal(await readFile(join(root, 'task/runs'), 'utf8'), 'x')
+  await until(() => a.messages.at(-1).scripts[0].status === 'stopped' && !a.messages.at(-1).scripts[0].scheduled)
+  assert.deepEqual(a.messages.at(-1).scripts[0], { name: 'task', status: 'stopped' })
+})
+
+test('cron waits for the original deadline after downtime, skips missed runs and persists Stop', { timeout: 5000 }, async t => {
+  const clock = t.mock.timers
+  clock.enable({ apis: ['Date', 'setTimeout'], now: Date.parse('2026-03-02T05:30:00Z') })
+  const root = await mkdtemp(join(process.cwd(), '.test-scripts-'))
+  const options = { dataDir: join(root, 'state'), timezone: 'Europe/Moscow' }
+  const dir = join(root, 'backup')
+  await mkdir(dir)
+  await writeFile(join(dir, 'index.js'), "require('node:fs').appendFileSync('runs', 'x')")
+  const runs = () => readFile(join(dir, 'runs'), 'utf8').catch(() => '')
+  let instance = createApp(root, options)
+  async function shutdown() {
+    instance.scheduler.close()
+    await instance.manager.stopAll()
+  }
+  t.after(async () => {
+    clock.reset()
+    await shutdown()
+    await rm(root, { recursive: true, force: true })
+  })
+  // Local time is 08:30. Stop the service and resume 17 minutes later.
+  await instance.scheduler.run('backup', 'start', '0 9 * * *')
+  await shutdown()
+  clock.tick(17 * 60_000)
+  instance = createApp(root, options)
+  clock.tick(13 * 60_000 - 1)
+  await instance.checkScripts()
+  assert.equal(await runs(), '')
+  const started = once(instance.manager, 'change')
+  clock.tick(1)
+  await started
+  assert.equal(instance.manager.status('backup'), 'started')
+  await once(instance.manager, 'change')
+  assert.equal(await runs(), 'x')
+  await shutdown()
+
+  clock.tick(24 * 60 * 60_000 + 5 * 60_000)
+  instance = createApp(root, options)
+  clock.tick(60_000)
+  await instance.checkScripts()
+  assert.equal(instance.manager.status('backup'), 'stopped')
+  assert.equal(await runs(), 'x')
+  await instance.scheduler.run('backup', 'stop')
+  await shutdown()
+  instance = createApp(root, options)
+  assert.deepEqual(instance.scheduler.get('backup'), { cron: '0 9 * * *', scheduled: false })
+  clock.tick(24 * 60 * 60_000)
+  await instance.checkScripts()
+  assert.equal(await runs(), 'x')
+})
+
+test('cron skips overlapping runs, stops active children and rechecks the script path', { timeout: 5000 }, async t => {
+  const clock = t.mock.timers
+  clock.enable({ apis: ['Date', 'setTimeout'], now: Date.parse('2026-01-02T11:00:00Z') })
+  const root = await mkdtemp(join(process.cwd(), '.test-scripts-'))
+  const { manager, scheduler, checkScripts } = createApp(root, { dataDir: join(root, 'state'), timezone: 'UTC' })
+  const dir = join(root, 'loop')
+  t.after(async () => {
+    clock.reset()
+    scheduler.close()
+    await manager.stopAll()
+    await rm(root, { recursive: true, force: true })
+  })
+  await mkdir(dir)
+  const entry = join(dir, 'index.js')
+  await writeFile(entry, 'setInterval(() => {}, 1000)')
+  const run = t.mock.method(manager, 'run')
+  await scheduler.run('loop', 'start', '* * * * *')
+  const started = once(manager, 'change')
+  clock.tick(60_000)
+  await started
+  clock.tick(60_000)
+  await checkScripts()
+  assert.equal(run.mock.callCount(), 1)
+  await scheduler.run('loop', 'stop')
+  assert.equal(manager.status('loop'), 'stopped')
+  await rename(entry, join(dir, 'other.js'))
+  await symlink('other.js', entry)
+  await scheduler.run('loop', 'start', '* * * * *')
+  clock.tick(60_000)
+  await checkScripts()
+  assert.equal(run.mock.callCount(), 2)
+})
+
+test('failed save keeps the previous schedule in memory and on disk', async t => {
+  t.mock.method(console, 'error', () => {})
+  const { root, scheduler, command, add } = await fixture(t)
+  const cron = '15 11 * * *'
+  await add('task', '')
+  await command('task', 'start', 200, cron)
+  const file = join(root, '.data/schedules.json')
+  await mkdir(file + '.tmp')
+  await command('task', 'restart', 500, '30 12 * * *')
+  assert.deepEqual(scheduler.get('task'), { cron, scheduled: true })
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), [{ name: 'task', cron, scheduled: true }])
+})
+
+test('Restart with cron stops a running script and waits, invalid Restart leaves it running', async t => {
+  const { add, command, manager, scheduler } = await fixture(t)
+  await add('task', 'setInterval(() => {}, 1000)')
+  await command('task', 'start')
+  await command('task', 'restart', 400, 'invalid')
+  assert.equal(manager.status('task'), 'started')
+  const cron = '0 12 * * *'
+  await command('task', 'restart', 200, cron)
+  assert.equal(manager.status('task'), 'stopped')
+  assert.deepEqual(scheduler.get('task'), { cron, scheduled: true })
 })

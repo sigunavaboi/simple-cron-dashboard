@@ -1,3 +1,5 @@
+import { Cron } from '/vendor/croner.js'
+
 const body = document.querySelector('tbody')
 const count = document.querySelector('#count')
 const empty = document.querySelector('#empty')
@@ -9,8 +11,39 @@ const error = document.querySelector('#error')
 const template = document.querySelector('#row')
 const rows = new Map()
 const pending = new Set()
+let timezone
 let snapshot
 let retryDelay = 1000
+
+function isValid(expression) {
+  if (!expression) return true
+  if (expression.split(/\s+/).length !== 5) return false
+  try {
+    const job = new Cron(expression, { mode: '5-part', timezone })
+    return Boolean(job.getPattern() && job.nextRun())
+  } catch {
+    return false
+  }
+}
+
+function controls(row, name) {
+  const input = row.querySelector('input')
+  const cron = input.value.trim()
+  const invalid = cron !== input.dataset.saved && !isValid(cron)
+  const running = row.querySelector('.status').dataset.status === 'started'
+  const active = row.querySelector('.active')
+  const scheduled = !active.hidden
+  active.textContent = cron === input.dataset.saved ? 'Включено' : 'Действует ' + input.dataset.saved
+  input.setAttribute('aria-invalid', String(invalid))
+  row.querySelector('.invalid').hidden = !invalid
+  const locked = !snapshot || pending.has(name)
+  input.disabled = locked
+  for (const button of row.querySelectorAll('button')) {
+    button.disabled = locked || (invalid && button.value !== 'stop') ||
+      (button.value === 'start' && (running || scheduled)) ||
+      (button.value === 'stop' && !running && !scheduled)
+  }
+}
 
 function render(scripts) {
   count.hidden = false
@@ -24,11 +57,14 @@ function render(scripts) {
     }
   }
 
-  scripts.forEach(({ name, status }, index) => {
+  scripts.forEach(({ name, status, cron = '', scheduled = false }, index) => {
     let row = rows.get(name)
     if (!row) {
       row = template.content.firstElementChild.cloneNode(true)
       row.querySelector('.name span').textContent = name
+      const input = row.querySelector('input')
+      input.setAttribute('aria-label', 'Cron · ' + name)
+      input.addEventListener('input', () => controls(row, name))
       for (const button of row.querySelectorAll('button')) {
         button.title = button.textContent.trim() + ' · ' + name
         button.setAttribute('aria-label', button.title)
@@ -41,11 +77,14 @@ function render(scripts) {
     const badge = row.querySelector('.status')
     badge.textContent = status
     badge.dataset.status = status
-    for (const button of row.querySelectorAll('button')) {
-      button.disabled = pending.has(name) ||
-        (button.value === 'start' && status === 'started') ||
-        (button.value === 'stop' && status !== 'started')
-    }
+    const input = row.querySelector('input')
+    // Keep an unsent edit when a process exits or another tab changes the schedule.
+    if (input.dataset.saved === undefined || input.value.trim() === input.dataset.saved) input.value = cron
+    input.dataset.saved = cron
+    input.title = 'Минута, час, день месяца, месяц, день недели (' + timezone + '). Например, 0 9 * * *'
+    row.querySelector('.cron label span').textContent = 'Cron\n' + timezone
+    row.querySelector('.active').hidden = !scheduled
+    controls(row, name)
   })
 }
 
@@ -54,7 +93,9 @@ function connect() {
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
   const socket = new WebSocket(url)
   socket.onmessage = event => {
-    const { scripts, message } = JSON.parse(event.data)
+    const { scripts, message, timezone: zone } = JSON.parse(event.data)
+    timezone = zone
+    document.querySelector('#timezone').textContent = zone || ''
     retryDelay = 1000
     snapshot = scripts
     render(scripts || [])
@@ -69,7 +110,7 @@ function connect() {
     connection.dataset.state = 'offline'
     connection.textContent = 'Нет связи с сервером'
     empty.hidden = true
-    for (const button of body.querySelectorAll('button')) button.disabled = true
+    for (const button of body.querySelectorAll('button, input')) button.disabled = true
     setTimeout(connect, retryDelay)
     retryDelay = Math.min(retryDelay * 2, 10000)
   }
@@ -78,11 +119,14 @@ function connect() {
 async function send(name, action) {
   pending.add(name)
   error.hidden = true
-  for (const button of rows.get(name).querySelectorAll('button')) button.disabled = true
+  const row = rows.get(name)
+  const cron = row.querySelector('input').value.trim()
+  controls(row, name)
   try {
     const response = await fetch('/api/scripts/' + encodeURIComponent(name) + '/' + action, {
       method: 'POST',
-      headers: { 'X-Cron-Action': '1' },
+      headers: { 'X-Cron-Action': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify(action === 'stop' ? {} : { cron }),
       signal: AbortSignal.timeout(10000)
     })
     if (!response.ok) throw new Error()

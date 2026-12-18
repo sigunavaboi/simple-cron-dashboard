@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { watchScripts } from './watcher.mjs'
 import { createUpdates } from './updates.mjs'
+import { createScheduler } from '../cron/scheduler.mjs'
 import { Manager } from '../cron/manager.mjs'
 
 const frontend = fileURLToPath(new URL('../frontend/', import.meta.url))
@@ -28,7 +29,12 @@ async function discover(root, onDirectories) {
   return names.sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }))
 }
 
-export function createApp(root = process.env.SCRIPTS_DIR || '/scripts') {
+export function createApp(root = process.env.SCRIPTS_DIR || '/scripts', {
+  dataDir = process.env.CRON_DATA_DIR || '/data',
+  timezone = process.env.TZ || 'UTC'
+} = {}) {
+  // Reject a misconfigured timezone before loading schedules.
+  new Intl.DateTimeFormat('en', { timeZone: timezone })
   root = resolve(root)
   const app = express()
   const manager = new Manager()
@@ -39,12 +45,17 @@ export function createApp(root = process.env.SCRIPTS_DIR || '/scripts') {
   let lastScan = Promise.resolve()
   let queued = false
 
+  const scheduler = createScheduler({ dataDir, timezone, root, manager, checkScripts, publish })
+
   function withStatus(names) {
     return names.map(name => ({ name, status: manager.status(name) }))
   }
 
   function publish() {
-    if (current) updates?.publish(current.message ? current : { scripts: withStatus(current.names) })
+    if (!current || !updates) return
+    if (current.message) return updates.publish(current)
+    const scripts = withStatus(current.names).map(script => ({ ...script, ...scheduler.get(script.name) }))
+    updates.publish({ scripts, timezone })
   }
 
   async function scan() {
@@ -107,24 +118,33 @@ export function createApp(root = process.env.SCRIPTS_DIR || '/scripts') {
     res.json(withStatus(names))
   })
 
-  app.post('/api/scripts/:name/:action', async (req, res) => {
+  app.get('/vendor/croner.js', (req, res) => {
+    res.sendFile(fileURLToPath(import.meta.resolve('croner')))
+  })
+
+  app.post('/api/scripts/:name/:action', (req, res, next) => {
     // Cross-origin forms cannot send this header. CORS is disabled.
     if (req.get('X-Cron-Action') !== '1') return res.sendStatus(403)
+    if (req.is('*/*') && !req.is('application/json')) return res.sendStatus(415)
+    next()
+  }, express.json({ limit: '2kb' }), async (req, res) => {
     const { name, action } = req.params
     if (!['start', 'stop', 'restart'].includes(action)) return res.sendStatus(404)
     const { names, message } = await checkScripts()
     if (message) return res.status(503).json({ message })
     if (!names.includes(name)) return res.sendStatus(404)
 
-    const accepted = await manager.run(name, join(root, name), action)
-    if (!accepted) return res.sendStatus(409)
+    const cron = req.body === undefined || action === 'stop' ? '' : req.body?.cron
+    if (typeof cron !== 'string' || cron.length > 128) return res.sendStatus(400)
+    const result = await scheduler.run(name, action, cron)
+    if (result !== 200) return res.sendStatus(result)
     res.json({ name, status: manager.status(name) })
   })
 
   app.use(express.static(frontend))
   app.use((error, req, res, next) => {
     console.error(error)
-    res.sendStatus(error.status === 400 ? 400 : 500)
+    res.sendStatus([400, 413].includes(error.status) ? error.status : 500)
   })
-  return { app, manager, checkScripts, startUpdates }
+  return { app, manager, scheduler, checkScripts, startUpdates }
 }

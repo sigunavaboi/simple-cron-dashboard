@@ -6,7 +6,7 @@
   <title>Скрипты · Cron</title>
   <link rel="icon" href="/mark.svg">
   <link rel="stylesheet" href="/style.css">
-  <script defer src="/dashboard.js"></script>
+  <script type="module" src="/dashboard.js"></script>
 </head>
 <body>
   <header>
@@ -24,6 +24,7 @@
           <th scope="col">Index</th>
           <th scope="col">Name</th>
           <th scope="col">Status</th>
+          <th scope="col">Cron <span id="timezone"></span></th>
           <th scope="col">Actions</th>
         </tr></thead>
         <tbody></tbody>
@@ -44,6 +45,11 @@
         <span></span>
       </div></th>
       <td><span class="status"></span></td>
+      <td class="cron">
+        <label><span>Cron</span><input type="text" placeholder="Разовый запуск" autocomplete="off" spellcheck="false" maxlength="128"></label>
+        <small class="active" hidden></small>
+        <small class="invalid" hidden>Неверное расписание</small>
+      </td>
       <td><div class="actions">
         <button value="start"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.8q0-1.6 1.4-.8l10 6q1.5 1 0 2l-10 6q-1.4.8-1.4-.8z"/></svg><span>Start</span></button>
         <button value="stop"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="4" width="12" height="12" rx="2"/></svg><span>Stop</span></button>

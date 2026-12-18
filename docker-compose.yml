@@ -9,6 +9,7 @@ services:
     ports:
       - "3000:3000"
     volumes:
+      - cron-data:/data
       - type: bind
         source: ${SCRIPTS_HOST_DIR:-./scripts}
         target: ${SCRIPTS_DIR:-/scripts}
@@ -16,6 +17,8 @@ services:
         bind:
           create_host_path: false
     environment:
+      CRON_DATA_DIR: /data
+      TZ: ${TZ:-UTC}
       HOST: 0.0.0.0
       PORT: "3000"
       SCRIPTS_DIR: ${SCRIPTS_DIR:-/scripts}
@@ -31,3 +34,6 @@ services:
         fi
         npm ci
         exec npm start
+
+volumes:
+  cron-data:
