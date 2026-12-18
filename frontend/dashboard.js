@@ -36,11 +36,13 @@ function isValid(expression) {
 function controls(row, name) {
   const input = row.querySelector('input')
   const cron = input.value.trim()
-  const invalid = cron !== input.dataset.saved && !isValid(cron)
+  const edited = cron !== input.dataset.saved
+  const invalid = edited && !isValid(cron)
   const running = row.querySelector('.status').dataset.status === 'executing'
   const active = row.querySelector('.active')
-  const scheduled = !active.hidden
-  active.textContent = cron === input.dataset.saved ? 'Включено' : 'Действует ' + input.dataset.saved
+  const scheduled = input.dataset.scheduled === 'true'
+  active.hidden = !scheduled || !edited
+  active.textContent = active.hidden ? '' : 'Действует ' + input.dataset.saved
   input.setAttribute('aria-invalid', String(invalid))
   row.querySelector('.invalid').hidden = !invalid
   const locked = !snapshot || pending.has(name)
@@ -90,7 +92,7 @@ function render(scripts) {
     input.dataset.saved = cron
     input.title = 'Минута, час, день месяца, месяц, день недели (' + timezone + '). Например, 0 9 * * *'
     row.querySelector('.cron label span').textContent = 'Cron\n' + timezone
-    row.querySelector('.active').hidden = !scheduled
+    input.dataset.scheduled = String(scheduled)
     controls(row, name)
   })
 }
