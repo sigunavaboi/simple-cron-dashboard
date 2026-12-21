@@ -1,6 +1,20 @@
 import { spawn } from 'node:child_process'
 import { EventEmitter, once } from 'node:events'
+import { lstat } from 'node:fs/promises'
 import { join } from 'node:path'
+
+export const entryFiles = ['index.js', 'index.mjs', 'index.cjs']
+
+export async function findEntry(directory) {
+  for (const name of entryFiles) {
+    const file = join(directory, name)
+    try {
+      if ((await lstat(file)).isFile()) return file
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error
+    }
+  }
+}
 
 export class Manager extends EventEmitter {
   #running = new Map()
@@ -42,7 +56,10 @@ export class Manager extends EventEmitter {
     if (this.isRunning(name)) return
     this.clearOutcome(name)
     try {
-      const child = spawn(process.execPath, [join(directory, 'index.js')], {
+      if (!(await lstat(directory)).isDirectory()) throw new Error('Недопустимый каталог скрипта')
+      const file = await findEntry(directory)
+      if (!file) throw new Error('Не найдена точка входа скрипта')
+      const child = spawn(process.execPath, [file], {
         cwd: directory,
         stdio: ['ignore', 'inherit', 'inherit']
       })

@@ -1,11 +1,11 @@
 import express from 'express'
-import { access, constants, readdir, lstat } from 'node:fs/promises'
+import { access, constants, readdir } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { watchScripts } from './watcher.mjs'
 import { createUpdates } from './updates.mjs'
 import { createScheduler } from '../cron/scheduler.mjs'
-import { Manager } from '../cron/manager.mjs'
+import { Manager, findEntry } from '../cron/manager.mjs'
 
 const frontend = fileURLToPath(new URL('../frontend/', import.meta.url))
 const missing = 'Папка scripts не подключена. Проверьте настройки Docker volume и переменную окружения SCRIPTS_DIR.'
@@ -19,12 +19,7 @@ async function discover(root, onDirectories) {
   onDirectories(directories)
   const names = []
   for (const name of directories) {
-    const file = join(root, name, 'index.js')
-    try {
-      if ((await lstat(file)).isFile()) names.push(name)
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error
-    }
+    if (await findEntry(join(root, name))) names.push(name)
   }
   return names.sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }))
 }
