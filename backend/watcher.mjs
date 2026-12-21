@@ -1,7 +1,8 @@
 import { watch } from 'node:fs'
 import { join } from 'node:path'
+import { entryFiles } from '../cron/manager.mjs'
 
-// Watch only the two levels used by discovery, including folders without index.js.
+// Следим и за папками, в которых пока нет точки входа.
 export function watchScripts(root, refresh, { interval = 60_000, watchDir = watch } = {}) {
   const handles = new Map()
   let pending
@@ -30,7 +31,7 @@ export function watchScripts(root, refresh, { interval = 60_000, watchDir = watc
     try {
       const handle = watchDir(path, (event, file) => {
         if (path === root && event === 'rename' && file) remove(join(root, file))
-        if (path === root || !file || file === 'index.js') schedule()
+        if (path === root || !file || entryFiles.includes(file)) schedule()
       })
       handles.set(path, handle)
       handle.on('error', error => {

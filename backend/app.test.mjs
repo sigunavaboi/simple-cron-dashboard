@@ -117,12 +117,16 @@ test('permission failure is distinct and recoverable', { skip: process.getuid?.(
   assert.deepEqual(await list(), [])
 })
 
-test('discovery only accepts direct directories with a regular index.js', async t => {
+test('discovery only accepts direct directories with a regular entry file', async t => {
   const { root, api, list, add, command } = await fixture(t)
   assert.deepEqual(await list(), [])
   await add('отчёт 1', '')
   await add('group/nested', '')
   await writeFile(join(root, 'single.js'), '')
+  await writeFile(join(root, 'group/index.ts'), '')
+  await mkdir(join(root, 'group/index.cjs'))
+  await symlink(join(root, 'отчёт 1/index.js'), join(root, 'group/index.mjs'))
+  await command('group', 'start', 404)
   await writeFile(join(root, 'group/main.js'), '')
   await symlink(join(root, 'отчёт 1'), join(root, 'linked'), 'dir')
   await symlink(join(root, 'отчёт 1/index.js'), join(root, 'group/index.js'))
@@ -134,6 +138,37 @@ test('discovery only accepts direct directories with a regular index.js', async 
   await command('отчёт 1', 'other', 404)
   assert.equal((await fetch(api + '/group/start', { method: 'POST' })).status, 403)
 })
+
+test('prefers js over mjs and mjs over cjs without duplicate rows', async t => {
+  const { root, list, add, command, manager } = await fixture(t)
+  const dir = join(root, 'task')
+  await add('task', "require('node:fs').writeFileSync('result', 'js')")
+  await writeFile(join(dir, 'index.mjs'), "import { writeFileSync } from 'node:fs'; writeFileSync('result', 'mjs')")
+  await writeFile(join(dir, 'index.cjs'), 'process.exit(1)')
+  assert.deepEqual(await list(), [{ name: 'task', status: 'not_running' }])
+  for (const ext of ['js', 'mjs']) {
+    await command('task', 'start')
+    await until(() => !manager.isRunning('task'))
+    assert.equal(await readFile(join(dir, 'result'), 'utf8'), ext)
+    await rm(join(dir, 'index.' + ext))
+  }
+})
+
+for (const [file, source] of [
+  ['index.mjs', "import { writeFileSync } from 'node:fs'; writeFileSync('result', 'esm')"],
+  ['index.cjs', "require('node:fs').writeFileSync('result', 'commonjs')"]
+]) {
+  test(`discovers and runs ${file}`, async t => {
+    const { root, list, command, manager } = await fixture(t)
+    const dir = join(root, 'task')
+    await mkdir(dir)
+    await writeFile(join(dir, file), source)
+    assert.deepEqual(await list(), [{ name: 'task', status: 'not_running' }])
+    await command('task', 'start')
+    await until(() => !manager.isRunning('task'))
+    assert.equal(await readFile(join(dir, 'result'), 'utf8'), file === 'index.mjs' ? 'esm' : 'commonjs')
+  })
+}
 
 test('start is idempotent, restart replaces the process, stop waits for exit', async t => {
   const { root, list, add, command } = await fixture(t)
@@ -213,7 +248,7 @@ async function subscribe(url) {
   return { socket, messages }
 }
 
-test('two subscribers share discovery, including index.js added to an empty folder', async t => {
+test('two subscribers share discovery, including index.mjs added to an empty folder', async t => {
   const { root, live } = await fixture(t)
   const dir = join(root, 'demo')
   await mkdir(dir)
@@ -222,13 +257,13 @@ test('two subscribers share discovery, including index.js added to an empty fold
   const a = await subscribe(url)
   const b = await subscribe(url)
   assert.deepEqual(a.messages, [{ scripts: [], timezone: 'UTC' }])
-  await writeFile(join(dir, 'index.js'), '')
+  await writeFile(join(dir, 'index.mjs'), '')
   const ready = { timezone: 'UTC', scripts: [{ name: 'demo', status: 'not_running' }] }
   await until(() => b.messages.length === 2)
   assert.deepEqual(b.messages[1], ready)
   await rename(dir, join(root, 'renamed'))
   await until(() => a.messages[2]?.scripts[0]?.name === 'renamed')
-  await rm(join(root, 'renamed/index.js'))
+  await rm(join(root, 'renamed/index.mjs'))
   await until(() => a.messages.length === 4 && b.messages.length === 4)
   assert.deepEqual(a.messages, b.messages)
   assert.deepEqual(b.messages[3], { scripts: [], timezone: 'UTC' })
